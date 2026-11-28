@@ -64,6 +64,67 @@ All the types we’ve seen so far are `Sized`: `u32`, `String`, `bool`, etc.
 
 `str`, as we just saw, is not `Sized`.
 `&str` is `Sized` though! We know its size at compile time: two usizes, one for the pointer and one for the length.
+
+### So is `&str` a DST or `Sized`?
+
+> **`&str` is `Sized`. `str` (without the `&`) is the DST.**
+>
+> | Type | Sized? | Why |
+> |---|---|---|
+> | `str` | ❌ DST | The string bytes themselves. They can be any length, so the size isn't known at compile time. |
+> | `&str` | ✅ `Sized` | A fat pointer, always 2 `usize`s: pointer + length (16 bytes on 64-bit). |
+>
+> ```rust
+> use std::mem::size_of;
+>
+> fn main() {
+>     println!("{}", size_of::<&str>());  // 16
+>     println!("{}", size_of::<&u32>());  // 8  (normal "thin" pointer)
+>     // size_of::<str>()  ❌ doesn't compile: str has no known size
+> }
+> ```
+>
+> A reference **to** a DST carries extra information (for `&str`, the length). That extra information makes the pointer "fat", and it's also why the reference has a fixed size even though the data it points to doesn't.
+>
+> The same pattern applies to other DSTs:
+>
+> | DST (unsized) | Pointer to it (`Sized`) |
+> |---|---|
+> | `str` | `&str`, `Box<str>` |
+> | `[T]` | `&[T]`, `Box<[T]>` |
+> | `dyn Trait` | `&dyn Trait`, `Box<dyn Trait>` |
+
+### Is `String` a subset of `str`?
+
+> No. `String` and `str` are two different types. **A `String` owns a `str`.**
+>
+> - **`str`** is the UTF-8 text bytes. It's unsized and always behind a pointer.
+> - **`String`** is a struct on the stack with `pointer | length | capacity`. It **owns** a heap buffer, and the text in that buffer is a `str`.
+>
+> ```text
+>    String (stack, Sized: 24 bytes)
+> +---------+--------+----------+
+> | pointer | len: 5 | cap: 8   |
+> +----|----+--------+----------+
+>      |
+>      v
+>    +---+---+---+---+---+---+---+---+
+>    | H | e | l | l | o |   |   |   |   heap buffer
+>    +---+---+---+---+---+---+---+---+
+>    \___________________/
+>      this part is a `str`
+> ```
+>
+> This is why `String` derefs to `str`: `&String` turns into `&str` automatically (deref coercion), so every `str` method works on a `String`.
+>
+> |  | `String` | `str` |
+> |---|---|---|
+> | Owns its data? | ✅ yes, and frees it when dropped | ❌ no, someone else owns it |
+> | Can grow (`push_str`)? | ✅ (has capacity) | ❌ |
+> | Sized? | ✅ 24 bytes | ❌ DST |
+> | Where the bytes are | always heap | anywhere |
+>
+> `Vec<u8>` and `[u8]` have the same relationship: `Vec<u8>` owns a `[u8]` on the heap. So `String` is basically `Vec<u8>` with a guarantee that the bytes are valid UTF-8.
 ## Common confusion: "Hello" is hardcoded, so why is `str` a DST?
 
 ### Q1: A string literal like `"Hello"` is stored in the binary and has a `'static` lifetime. Doesn't that make it a fixed size?
@@ -121,6 +182,31 @@ fn greet(s: &str) { /* ... */ }  // accepts a string of any length
 ```
 
 Making all strings one unsized type `str`, with the length carried in the reference, lets `&str` work the same for literals, slices of a `String` (`&s[1..]`), file contents, and so on.
+
+### Q5: In `let s = "Hi";`, does the pointer point into the code segment?
+
+> Mostly yes. `s` is a `&'static str`, and its pointer points into the program's binary, which is loaded into memory when the program starts.
+>
+> To be exact, the bytes usually sit in the **read-only data section** (`.rodata`), not in the code section (`.text`) where the machine instructions are:
+>
+> | Section | What's in it |
+> |---|---|
+> | `.text` | the compiled machine code (your functions) |
+> | `.rodata` | constant data, such as string literals like `"Hi"` |
+>
+> Both come from the binary and both are read-only, so "code segment" is a common loose way to say it. On macOS it's even literally true: the linker puts constant data like string literals inside the `__TEXT` segment, next to the code.
+>
+> That's why:
+>
+> - **It's `'static`.** The binary is in memory for the whole run, so the bytes never go away.
+> - **It's immutable.** That memory is read-only, so you can't get a `&mut str` to a literal.
+>
+> ```text
+>  stack                       binary (read-only data)
+>  s: [ ptr | len: 2 ] ──────►  ... | H | i | ...
+> ```
+>
+> No heap allocation happens at all. `let s = "Hi";` just creates the 16-byte fat pointer on the stack.
 
 ### One-line summary
 

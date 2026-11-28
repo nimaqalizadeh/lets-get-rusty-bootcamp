@@ -104,6 +104,83 @@ By destructuring the struct into its fields `(let Ticket { title, description, s
 Avoiding Variable Shadowing
 To compare two tickets, you must destructure both self and other. If you destructure them using the exact same variable names, the variables from other will "shadow" (overwrite access to) the variables from self.
 
+### Full implementation
+
+The complete `eq` method, with the `// [...]` part filled in:
+
+```rust
+struct Ticket {
+    title: String,
+    description: String,
+    status: String,
+}
+
+impl PartialEq for Ticket {
+    fn eq(&self, other: &Self) -> bool {
+        let Ticket {
+            title,
+            description,
+            status,
+        } = self;
+        let Ticket {
+            title: other_title,
+            description: other_description,
+            status: other_status,
+        } = other;
+
+        title == other_title
+            && description == other_description
+            && status == other_status
+    }
+}
+```
+
+> `self` and `other` are references (`&Ticket`), so the destructured fields are references too: `title` is a `&String`. Comparing `&String` with `&String` works, because `==` is implemented for references.
+>
+> If a field had a custom type (e.g. a `Status` enum), that type would also need `PartialEq` for `status == other_status` to compile.
+
+### Destructuring examples
+
+Destructuring means pulling a value apart into its pieces with a pattern.
+
+```rust
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    // 1. Same names as the fields
+    let p = Point { x: 3, y: 7 };
+    let Point { x, y } = p;
+    println!("{x}, {y}");          // 3, 7
+
+    // 2. Rename the fields
+    let p = Point { x: 3, y: 7 };
+    let Point { x: a, y: b } = p;
+    println!("{a}, {b}");          // 3, 7
+
+    // 3. Ignore fields you don't need with `..`
+    let p = Point { x: 3, y: 7 };
+    let Point { x, .. } = p;
+    println!("{x}");               // 3
+
+    // 4. Tuples
+    let (first, second) = (1, "hello");
+    println!("{first}, {second}"); // 1, hello
+
+    // 5. In function parameters
+    fn print_point(&Point { x, y }: &Point) {
+        println!("({x}, {y})");
+    }
+    print_point(&Point { x: 1, y: 2 }); // (1, 2)
+}
+```
+
+> Example 2 (`x: a`) is the same pattern as `title: other_title` in the `Ticket` code: it renames the field so the names don't clash.
+>
+> Example 3 (`..`) skips the remaining fields, but it also turns off the safety net: if a new field is added, the compiler won't complain. Avoid `..` when you want the exhaustiveness check.
+
 
 ## Derive macros
 

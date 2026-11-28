@@ -52,6 +52,23 @@ error[E0390]: cannot define inherent `impl` for primitive types
 An extension trait is a trait whose primary purpose is to attach new methods to foreign types, such as u32. That’s exactly the pattern you deployed in the previous exercise, by defining the IsEven trait and then implementing it for i32 and u32. You are then free to call is_even on those types as long as IsEven is in scope.
 
 ```rust
+trait IsEven {
+    fn is_even(&self) -> bool;
+}
+
+impl IsEven for u32 {
+    fn is_even(&self) -> bool {
+        self.is_multiple_of(2)
+    }
+}
+impl IsEven for i32 {
+    fn is_even(&self) -> bool {
+        self % 2 == 0
+    }
+}
+```
+
+```rust
 // Bring the trait in scope
 use my_library::IsEven;
 

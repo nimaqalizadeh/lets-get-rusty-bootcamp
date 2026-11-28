@@ -1,3 +1,73 @@
+## Deref trait
+
+In the previous exercise you didn’t have to do much, did you?
+
+Changing
+
+```rust
+impl Ticket {
+    pub fn title(&self) -> &String {
+        &self.title
+    }
+}
+```
+to
+```rust
+impl Ticket {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+}
+```
+was all you needed to do to get the code to compile and the tests to pass. Some alarm bells should be ringing in your head though.
+It shouldn’t work, but it does
+
+Let’s review the facts:
+`self.title` is a `String`
+`&self.title` is, therefore, a `&String`
+The output of the (modified) title method is `&str`
+
+You would expect a compiler error, wouldn’t you? Expected `&String`, found `&str` or something similar. Instead, it just works. Why?
+
+> چرا اینجا باید انتظار خطا میداشتیم؟ چون ساختمان داده‌ی `&str` با `&String` فرق داره.
+> وقتی میگیم `&String` یعنی فقط یک پوینتر که داره اشاره میکنه به آدرس یک پوینتر دیگه که کنارش length و capacity هم داره که با هم همه دارن یک جای مشخص در heap را مشخص می‌کنند.
+> وقتی میگیم `&str` یعنی یک پوینتر + length. پوینتر **مستقیم** به اولِ بایت‌های متن اشاره می‌کند (روی heap، در باینری یا هر جای دیگر) و هیچ پوینتر واسطه‌ای در کار نیست. بخشِ length هم میگه چند بایت باید بخونه و بره جلو.
+> پس این دوتا ساختمان داده با هم فرق دارند و interchangeable نیستند. پس چرا ارور نداریم!؟
+
+`&String`:
+```bash
+     --------------------------------------
+     |                                    |         
++----v----+--------+----------+      +----|----+
+| pointer | length | capacity |      | pointer |
+|    |    |   5    |    5     |      |         |
++----|----+--------+----------+      +---------+
+     |        s                          &s 
+     |       
+     v       
+   +---+---+---+---+---+
+   | H | e | l | l | o |
+   +---+---+---+---+---+
+```
+`&str`:
+```bash
+                    s                              slice
+      +---------+--------+----------+      +---------+--------+
+Stack | pointer | length | capacity |      | pointer | length |
+      |    |    |   5    |    5     |      |    |    |   4    |
+      +----|----+--------+----------+      +----|----+--------+
+           |        s                           |  
+           |                                    |
+           v                                    | 
+         +---+---+---+---+---+                  |
+Heap:    | H | e | l | l | o |                  |
+         +---+---+---+---+---+                  |
+               ^                                |
+               |                                |
+               +--------------------------------+
+```
+
+
 ## Deref
 The `Deref` trait is the mechanism behind the language feature known as deref coercion.
 The trait is defined in the standard library, in the `std::ops` module:
@@ -17,12 +87,59 @@ pub trait Deref {
 
 ## Deref coercion
 
-By implementing `Deref<Target = U>` for a type `T` you’re telling the compiler that `&T` and `&U` are somewhat interchangeable.
+**By implementing `Deref<Target = U>` for a type `T` you’re telling the compiler that `&T` and `&U` are somewhat interchangeable**.
+
+> دقت کن که داره میگه رفرنس‌هایی که به تایپ‌ها داده میشه تقریبا interchangeable هستند 
 
 In particular, you get the following behavior:
 
 - References to `T` are implicitly converted into references to U (i.e. `&T` becomes `&U`)
+> این یعنی `&T` و `&U` را میشه به جای هم استفاده کرد.
+>
+> **اصلاح:** این تبدیل **یک‌طرفه** است. هر جا که `&U` لازم باشه میشه `&T` داد، ولی برعکسش نه. تازه این فقط وقتی کار می‌کنه که `T` تریت `Deref<Target = U>` را پیاده کرده باشه.
+>
+> مثلاً `String` تریت `Deref<Target = str>` را پیاده کرده:
+>
+> ```rust
+> fn print_str(s: &str) { println!("{s}"); }
+> fn print_string(s: &String) { println!("{s}"); }
+>
+> let owned = String::from("Hi");
+> let slice: &str = "Hello";
+>
+> print_str(&owned);     // ✅ &String → &str  (deref coercion)
+> print_string(slice);   // ❌ خطا: &str به &String تبدیل نمیشه
+> ```
+
 - You can call on `&T` all the methods defined on `U` that take &self as input.
+> این یعنی اگر یک رفرنس به یک instance از تایپِ T داشته باشی، اون وقت میتونی تمام متدهایی که روی تایپِ U تعریف شده‌اند را رویش صدا بزنی
+>
+> **نکته:** این فقط برای متدهایی است که `&self` می‌گیرند. برای متدهای `&mut self` نوع `T` باید `DerefMut` را هم پیاده کرده باشه.
+>
+> ```rust
+> use std::ops::Deref;
+>
+> struct Name {
+>     inner: String,
+> }
+>
+> impl Deref for Name {
+>     type Target = String;
+>
+>     fn deref(&self) -> &String {
+>         &self.inner
+>     }
+> }
+>
+> fn main() {
+>     let n = Name { inner: String::from("Ali") };
+>
+>     println!("{}", n.len());          // متدِ String روی Name ✅
+>     println!("{}", n.to_uppercase()); // متدِ str روی Name ✅  (Name → String → str)
+> }
+> ```
+>
+> در خط آخر کامپایلر دو بار پشت سر هم deref می‌کند: اول از `Name` به `String` و بعد از `String` به `str`. برای همین متدهای `str` هم روی `Name` کار می‌کنند.
 
 There is one more thing around the **dereference operator**, *, but we don’t need it yet (see std’s docs if you’re curious).
 String implements Deref
@@ -40,6 +157,35 @@ impl Deref for String {
 ```
 
 Thanks to this implementation and deref coercion, a `&String` is automatically converted into a `&str` when needed.
+
+> **سؤال:** آیا میشه نوشت `impl Deref<Target = str> for String`؟
+>
+> نه. در خودِ `impl` نوعِ `Target` را **داخل بدنه** تعیین می‌کنی (`type Target = str;`)، مثل کدِ بالا. اگر آن شکل را بنویسی، کامپایلر خطا می‌دهد:
+>
+> ```text
+> error[E0229]: associated item constraints are not allowed here
+> ```
+>
+> عبارتِ `Deref<Target = str>` برای **اشاره کردن** به «تایپی که `Deref` را با `Target = str` پیاده کرده» است. از آن در محدودیت‌ها (trait bound) استفاده می‌کنند، نه در خودِ `impl`:
+>
+> ```rust
+> use std::ops::Deref;
+>
+> // هر T که deref شدنش str بدهد
+> fn print_len<T: Deref<Target = str>>(s: T) {
+>     println!("{}", s.len());
+> }
+>
+> print_len(String::from("Hello"));     // ✅ String → str
+> print_len(Box::<str>::from("Hi"));    // ✅ Box<str> → str
+> ```
+>
+> | جایگاه | نوشتار |
+> |---|---|
+> | پیاده‌سازی (تعریف کردن) | `impl Deref for String { type Target = str; ... }` |
+> | محدودیت (توصیف کردن) | `T: Deref<Target = str>` |
+>
+> پس جمله‌ی «`String` تریت `Deref<Target = str>` را پیاده کرده» یعنی `String` تریت `Deref` را پیاده کرده و در آن `Target` را `str` گذاشته. این فقط یک شکلِ کوتاه برای حرف زدن درباره‌ی آن است، نه نوشتارِ خودِ `impl`.
 Don’t abuse deref coercion
 
 Deref coercion is a powerful feature, but it can lead to confusion.
